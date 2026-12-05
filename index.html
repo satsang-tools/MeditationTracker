@@ -292,8 +292,9 @@
   //   so the "forgot to finish" check is never contaminated by the in-progress sit.
   // pending: a frozen, undecided long sit awaiting the user's Record choice
   //   ({start,end,baseline}) — survives reload so the choice can't be skipped.
-  // bells: how many hour-marks of the current sit have already been rung
-  var state = { sessions: [], active: null, savedAvg5d: null, pending: null, bells: 0 };
+  // bellLine: the highest hour line of the 24-hour total (the chart's right-hand point)
+  //   already accounted for during the current sit; null = not yet set for this sit
+  var state = { sessions: [], active: null, savedAvg5d: null, pending: null, bellLine: null };
   var ready = false;
 
   async function loadState(){
@@ -305,7 +306,7 @@
         state.active = (typeof p.active === "number") ? p.active : null;
         state.savedAvg5d = (typeof p.savedAvg5d === "number") ? p.savedAvg5d : null;
         state.pending = (p.pending && typeof p.pending === "object") ? p.pending : null;
-        state.bells = (typeof p.bells === "number") ? p.bells : 0;
+        state.bellLine = (typeof p.bellLine === "number") ? p.bellLine : null;
       }
     }catch(e){
       // key absent or unreadable -> fresh state
@@ -318,7 +319,7 @@
     try{
       localStorage.setItem(K_STATE, JSON.stringify({
         sessions: state.sessions, active: state.active,
-        savedAvg5d: state.savedAvg5d, pending: state.pending, bells: state.bells
+        savedAvg5d: state.savedAvg5d, pending: state.pending, bellLine: state.bellLine
       }));
     }catch(e){ /* storage full / unavailable -> best effort */ }
   }
@@ -577,6 +578,7 @@
   }
   function ringBell(n){
     try{
+      if(!actx) return;                     // no gesture yet this load: audio is locked
       audioCtx();
       if(!bellBuf) return;
       var t0 = actx.currentTime + 0.05;
@@ -588,21 +590,29 @@
       }
     }catch(e){ /* audio unavailable -> stay silent */ }
   }
-  // Called on a timer aimed at the next hour mark, on every render tick, and on resume.
-  // A bell only rings if we are within LATE of the hour: if the page was paused
-  // (screen locked by hand), it does not ring a stale hour long after the fact.
+  // The bell follows the chart: while sitting, each time the 24-hour total (the
+  // right-hand point of the curve) rises across an hour line, the bell rings that
+  // many times: once crossing 1h, twice crossing 2h, and so on. Checked on a timer
+  // aimed at the next crossing, on every render tick, and on resume. If the crossing
+  // was noticed more than LATE after it happened (page was paused), it is not rung.
   var LATE = 2*MIN, bellTimer = null;
+  function total24(now){ return computeWindows(now)[0]; }      // hours in the last 24h
   function checkBell(){
     if(bellTimer){ clearTimeout(bellTimer); bellTimer = null; }
     if(!running()) return;
-    var now = Date.now(), h = Math.floor((now - state.active)/HOUR);
-    if(h > state.bells){
-      if(now - (state.active + h*HOUR) < LATE) ringBell(h);
-      state.bells = h;
-      saveState();
+    var now = Date.now(), tot = total24(now), line = Math.floor(tot + 1e-9);
+    if(state.bellLine == null){ state.bellLine = line; saveState(); }   // start of sit: no bell
+    if(line > state.bellLine){
+      var crossedAgo = (tot - line)*HOUR;        // time sat since the line was crossed
+      if(crossedAgo < LATE) ringBell(line);
+      state.bellLine = line; saveState();
+    }else if(line < state.bellLine){
+      state.bellLine = line; saveState();        // an old sit slid out of the 24h window
     }
-    var next = state.active + (state.bells+1)*HOUR;
-    bellTimer = setTimeout(checkBell, Math.max(250, next - now + 200));
+    // aim at the next line, assuming nothing leaves the window meanwhile;
+    // the 5 s render tick catches the cases where something does
+    var wait = (state.bellLine + 1 - tot)*HOUR;
+    bellTimer = setTimeout(checkBell, Math.max(250, Math.min(wait + 200, 10*MIN)));
   }
 
   // ---------- keep awake, go dark ----------
@@ -642,12 +652,32 @@
   veil.addEventListener("contextmenu", function(e){ e.preventDefault(); });
   // after a reload mid-sit there has been no gesture yet: the first touch anywhere
   // unlocks audio so the next hour's bell can sound
-  document.addEventListener("pointerdown", function(){ try{ audioCtx(); }catch(_){} }, true);
+  document.addEventListener("pointerdown", function(){
+    var was = audioLocked();
+    touched = true;
+    try{ audioCtx(); }catch(_){}
+    if(was && running() && !state.pending){
+      hint.classList.remove("show");
+      setTimeout(function(){ hint.textContent = "Press begin to start your first sitting."; }, 700);
+      scheduleDim(DIM_AFTER);
+    }
+  }, true);
 
   // starts or stops everything that belongs to a sit in progress
+  // After the app is reopened mid-sit there has been no touch yet, and the browser
+  // keeps audio locked until there is one. Say so, and stay lit until that touch.
+  var touched = false;                        // has there been a gesture this page load?
+  function audioLocked(){ return !touched; }
   function sitEffects(){
     if(running() && !state.pending){
       holdAwake(); checkBell();
+      if(audioLocked()){
+        hint.textContent = "Touch the screen once so the bell can sound.";
+        hint.classList.add("show");
+        if(veilTimer){ clearTimeout(veilTimer); veilTimer = null; }
+        veil.classList.remove("on");
+        return;
+      }
       if(!veil.classList.contains("on") && !veilTimer) scheduleDim(DIM_AFTER);
     }else{
       letSleep(); undim();
@@ -670,7 +700,7 @@
     // the "log your average" offer are never inflated by the sit in progress
     state.savedAvg5d = computeWindows(now)[NWIN-1];
     state.active = now;
-    state.bells = 0;
+    state.bellLine = Math.floor(total24(now) + 1e-9);   // lines already passed don't ring
     saveState();                 // persist start immediately: survives eviction mid-sit
     reflectState(); render(true); pace(); sitEffects();
   }
@@ -720,6 +750,7 @@
   control.addEventListener("pointercancel", function(){ pressed = false; });
   control.addEventListener("contextmenu", function(e){ e.preventDefault(); }); // no long-press menu
   control.addEventListener("keydown", function(e){     // keyboard accessibility
+    touched = true;
     if(e.key === "Enter" || e.key === " " || e.key === "Spacebar"){ e.preventDefault(); activate(); }
   });
 

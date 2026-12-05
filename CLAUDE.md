@@ -78,14 +78,17 @@ One IIFE holds the app; a tiny second `<script>` registers the service worker.
   the choice survives reload (re-shown via `showPhantom()` on load and `resume()`); the control is inert
   while it's outstanding.
 
-- **Hour bell** — during a sit, each whole hour crossed rings `bell.mp3` once per hour sat (1× at 1h,
-  2× at 2h, …), strikes `BELL_GAP` (7 s) apart, overlapping. `checkBell()` runs on a `setTimeout` aimed at
-  the next hour mark, on every `pace()` tick, and via `sitEffects()` on begin/load/resume. `state.bells`
-  (persisted, reset in `begin()`) records hours already rung so a reload never re-rings. A bell more than
-  `LATE` (2 min) past its hour is skipped, not played stale. The bell is decoded once into a Web Audio
-  buffer; the `AudioContext` is created/resumed on a gesture (Begin, a tap on the veil, or any first touch).
-  `bell.mp3` is synthesized by `make_bell.py` (modal bronze-bowl partials with beating doublets, mallet
-  noise, small room) and is in the service-worker shell. Swap in a recording by replacing the file.
+- **Hour bell (follows the chart)** — while sitting, each time the **24-hour total** (`computeWindows()[0]`,
+  the curve's right-hand point) rises across an hour line, `bell.mp3` rings that many times (1× crossing 1h,
+  2× crossing 2h, …), strikes `BELL_GAP` (7 s) apart. `state.bellLine` (persisted) is the highest line
+  already accounted for this sit: set in `begin()` to the current floor so lines already passed don't ring,
+  lowered if an old sit slides out of the 24h window (so a genuine re-crossing rings again). `checkBell()`
+  runs on a timeout aimed at the predicted crossing (capped at 10 min), every 5 s `pace()` tick, and via
+  `sitEffects()`. A crossing noticed more than `LATE` (2 min) late is skipped, never rung stale.
+  Audio needs a gesture each page load: `touched` tracks it; after a reload mid-sit, `sitEffects()` keeps the
+  screen lit and shows a "touch the screen once" hint until the first touch (document capture listener).
+  `ringBell()` never creates the `AudioContext` itself. `bell.mp3` is synthesized by `make_bell.py`
+  (bronze-bowl partials with beating doublets, mallet noise, small room); replace the file to use a recording.
 
 - **Keep awake, go dark** — a sit holds a screen Wake Lock (so timers and the bell stay on time) and,
   `DIM_AFTER` (8 s) after Begin, fades in a full black `#veil` (OLED ≈ screen off). A tap on the veil

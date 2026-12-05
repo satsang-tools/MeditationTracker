@@ -16,8 +16,8 @@ always derived from wall-clock timestamps. The on-screen interval only triggers 
 never accumulates time. So a multi-hour sit stays exact even if the screen turns off, the
 phone sleeps, the app is backgrounded, or the PWA is evicted from memory: reopening restores
 the start time and the recorded duration is still correct. During a sit the app holds a
-Wake Lock and covers the screen in black, so the hour bell rings on time: once at one hour,
-twice at two, and so on. Tap the black to see the app; it darkens again after a few seconds.
+Wake Lock and covers the screen in black, so the bell rings on time. The bell follows the
+chart: when your 24-hour total crosses an hour line, it rings once at 1h, twice at 2h, and so on. Tap the black to see the app; it darkens again after a few seconds.
 
 ## Forgotten the Finish button?
 
