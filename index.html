@@ -607,7 +607,8 @@
       if(crossedAgo < LATE) ringBell(line);
       state.bellLine = line; saveState();
     }else if(line < state.bellLine){
-      state.bellLine = line; saveState();        // an old sit slid out of the 24h window
+      state.bellLine = line; saveState();        // only if the device clock is set back: while
+                                                 // sitting the 24h total never falls
     }
     // aim at the next line, assuming nothing leaves the window meanwhile;
     // the 5 s render tick catches the cases where something does

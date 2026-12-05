@@ -81,8 +81,9 @@ One IIFE holds the app; a tiny second `<script>` registers the service worker.
 - **Hour bell (follows the chart)** — while sitting, each time the **24-hour total** (`computeWindows()[0]`,
   the curve's right-hand point) rises across an hour line, `bell.mp3` rings that many times (1× crossing 1h,
   2× crossing 2h, …), strikes `BELL_GAP` (7 s) apart. `state.bellLine` (persisted) is the highest line
-  already accounted for this sit: set in `begin()` to the current floor so lines already passed don't ring,
-  lowered if an old sit slides out of the 24h window (so a genuine re-crossing rings again). `checkBell()`
+  already accounted for this sit: set in `begin()` to the current floor so lines already passed don't ring.
+  While sitting the 24h total never falls (the sit adds a minute per minute; an older sit leaving the
+  window removes at most that), so each line rings at most once per sit. `checkBell()`
   runs on a timeout aimed at the predicted crossing (capped at 10 min), every 5 s `pace()` tick, and via
   `sitEffects()`. A crossing noticed more than `LATE` (2 min) late is skipped, never rung stale.
   Audio needs a gesture each page load: `touched` tracks it; after a reload mid-sit, `sitEffects()` keeps the
