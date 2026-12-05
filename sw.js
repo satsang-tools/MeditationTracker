@@ -1,9 +1,10 @@
 /* Sitting — service worker. Bump CACHE when shipping changes so clients refresh. */
-var CACHE = "sitting-v27";
+var CACHE = "sitting-v28";
 var SHELL = [
   "./",
   "index.html",
   "manifest.webmanifest",
+  "bell.mp3",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",

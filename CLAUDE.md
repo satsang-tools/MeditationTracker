@@ -24,6 +24,8 @@ inline HTML/CSS/JS in `index.html`. All user data is local to the device.
 - **Deploy**: static site served by GitHub Pages ("Deploy from a branch", root) at
   `https://satsang-tools.github.io/MeditationTracker/`. A pushed change to the served branch redeploys
   automatically.
+- **Regenerate the bell**: `python make_bell.py 196 bell.wav` (numpy + scipy), then
+  `ffmpeg -i bell.wav -b:a 96k bell.mp3`. The first argument is the fundamental in Hz.
 - **Verify logic headlessly** (no browser is installable here): extract the first inline `<script>` from
   `index.html` and run it in Node against a stubbed `document`/`localStorage`/`window`, driving real
   button clicks and a controllable `Date.now`. This is how the `finish()` / overlay / persistence paths
@@ -75,6 +77,21 @@ One IIFE holds the app; a tiny second `<script>` registers the service worker.
   **actual** time or their **average** instead — both via `resolvePhantom()`. `pending` is persisted, so
   the choice survives reload (re-shown via `showPhantom()` on load and `resume()`); the control is inert
   while it's outstanding.
+
+- **Hour bell** — during a sit, each whole hour crossed rings `bell.mp3` once per hour sat (1× at 1h,
+  2× at 2h, …), strikes `BELL_GAP` (7 s) apart, overlapping. `checkBell()` runs on a `setTimeout` aimed at
+  the next hour mark, on every `pace()` tick, and via `sitEffects()` on begin/load/resume. `state.bells`
+  (persisted, reset in `begin()`) records hours already rung so a reload never re-rings. A bell more than
+  `LATE` (2 min) past its hour is skipped, not played stale. The bell is decoded once into a Web Audio
+  buffer; the `AudioContext` is created/resumed on a gesture (Begin, a tap on the veil, or any first touch).
+  `bell.mp3` is synthesized by `make_bell.py` (modal bronze-bowl partials with beating doublets, mallet
+  noise, small room) and is in the service-worker shell. Swap in a recording by replacing the file.
+
+- **Keep awake, go dark** — a sit holds a screen Wake Lock (so timers and the bell stay on time) and,
+  `DIM_AFTER` (8 s) after Begin, fades in a full black `#veil` (OLED ≈ screen off). A tap on the veil
+  only lifts it (never presses Finish) and it re-darkens after `REDIM_AFTER` (15 s). The wake lock is
+  released by the browser when hidden and re-taken in `resume()`. `sitEffects()` starts/stops all of
+  this; it is called from `begin()`, `finish()`, the long-sit branch, boot, and `resume()`.
 
 ## Visual language (CSS custom properties in `:root`)
 

@@ -15,8 +15,9 @@ time (`Date.now()`) and writes it to `localStorage` immediately; the elapsed dur
 always derived from wall-clock timestamps. The on-screen interval only triggers re-draws — it
 never accumulates time. So a multi-hour sit stays exact even if the screen turns off, the
 phone sleeps, the app is backgrounded, or the PWA is evicted from memory: reopening restores
-the start time and the recorded duration is still correct. (The app deliberately does **not**
-hold a Wake Lock — the screen is free to sleep.)
+the start time and the recorded duration is still correct. During a sit the app holds a
+Wake Lock and covers the screen in black, so the hour bell rings on time: once at one hour,
+twice at two, and so on. Tap the black to see the app; it darkens again after a few seconds.
 
 ## Forgotten the Finish button?
 
