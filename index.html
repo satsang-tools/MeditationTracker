@@ -311,7 +311,7 @@
   var ready = false;
 
   // ---------- diagnostics log (hidden; tap "Hours a day" to read) ----------
-  var APP_V = "v31", K_LOG = "mt_log", logBuf = [];
+  var APP_V = "v32", K_LOG = "mt_log", logBuf = [];
   try{ logBuf = JSON.parse(localStorage.getItem(K_LOG) || "[]"); }catch(e){ logBuf = []; }
   function log(msg){
     logBuf.push([Date.now(), msg]);

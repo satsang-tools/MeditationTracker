@@ -33,9 +33,12 @@ inline HTML/CSS/JS in `index.html`. All user data is local to the device.
 
 ## Critical convention: bump the service-worker cache
 
-`sw.js` is cache-first over a fixed app shell. After **any** change to `index.html`/`manifest`/icons,
-increment the `CACHE` string in `sw.js` (e.g. `sitting-v8` → `sitting-v9`), or installed clients keep
-serving the old shell. This is the single most common way to ship a "silent no-op".
+`sw.js` precaches a fixed app shell. After **any** change to `index.html`/`manifest`/icons/`bell.mp3`,
+increment the `CACHE` string in `sw.js` (e.g. `sitting-v8` → `sitting-v9`) and `APP_V` in `index.html`.
+Navigations are **network-first** (3 s timeout, then the cached `index.html`), so a new page appears on
+the next online open; other files are cache-first. The install step fetches the shell with
+`{cache:"reload"}`: GitHub Pages sends `max-age=600`, and a plain `addAll()` once stored stale copies
+under the new cache name, leaving installed phones stuck on an old version.
 
 ## Architecture (all in `index.html`)
 
