@@ -220,6 +220,17 @@
   }
   .veil.on{opacity:1; pointer-events:auto;}
 
+  /* ---- hidden diagnostics log (tap "Hours a day") ---- */
+  .diag{
+    position:fixed; inset:0; z-index:60; overflow:auto;
+    background:rgba(8,10,14,0.96); padding:max(18px, env(safe-area-inset-top)) 16px 24px;
+    font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; color:var(--ink);
+    -webkit-user-select:text; user-select:text;
+  }
+  .diag[hidden]{display:none;}
+  .diag p{margin:0 0 12px; color:var(--muted); font-family:ui-sans-serif, system-ui, sans-serif;}
+  .diag pre{margin:0; white-space:pre-wrap; word-break:break-word;}
+
   @media (prefers-reduced-motion: reduce){
     *{transition:none !important;}
   }
@@ -230,8 +241,8 @@
 
   <div class="chart-wrap">
     <div class="chart-head">
-      <span class="head-label">Hours a day</span>
-      <span class="head-label">Last 5 days</span>
+      <span class="head-label" id="logOpen">Hours a day</span>
+      <span class="head-label" id="testBell">Last 5 days</span>
     </div>
     <svg class="chart" viewBox="0 0 360 480" preserveAspectRatio="none" aria-label="Practice curve">
       <defs>
@@ -268,6 +279,8 @@
 
 <div id="veil" class="veil" aria-hidden="true"></div>
 
+<div id="diag" class="diag" hidden><p>Tap anywhere to close.</p><pre id="diagText"></pre></div>
+
 <div id="phantom" class="phantom" role="dialog" aria-modal="true" aria-label="Record this sit" hidden>
   <div class="phantom-card">
     <p class="phantom-text">Long sit.<br>Did you forget to stop the timer?</p>
@@ -296,6 +309,16 @@
   //   already accounted for during the current sit; null = not yet set for this sit
   var state = { sessions: [], active: null, savedAvg5d: null, pending: null, bellLine: null };
   var ready = false;
+
+  // ---------- diagnostics log (hidden; tap "Hours a day" to read) ----------
+  var APP_V = "v31", K_LOG = "mt_log", logBuf = [];
+  try{ logBuf = JSON.parse(localStorage.getItem(K_LOG) || "[]"); }catch(e){ logBuf = []; }
+  function log(msg){
+    logBuf.push([Date.now(), msg]);
+    if(logBuf.length > 150) logBuf = logBuf.slice(-150);
+    try{ localStorage.setItem(K_LOG, JSON.stringify(logBuf)); }catch(e){}
+  }
+  function hm(ms){ var m = Math.round(ms/60000); return Math.floor(m/60)+"h"+("0"+(m%60)).slice(-2)+"m"; }
 
   async function loadState(){
     try{
@@ -565,22 +588,28 @@
   // twice at 2h, and so on. The sound is bell.mp3 (cached by the service worker),
   // decoded once into a Web Audio buffer; strikes overlap, each ringing into the next.
   var bellBuf = null, bellLoading = false, BELL_GAP = 7;   // seconds between strikes
+  var bellPromise = null;
   function loadBell(){
-    if(bellBuf || bellLoading || !actx) return;
+    if(bellBuf || bellLoading || !actx) return bellPromise;
     bellLoading = true;
-    fetch("bell.mp3").then(function(r){ return r.arrayBuffer(); })
+    bellPromise = fetch("bell.mp3").then(function(r){
+        if(!r.ok) throw new Error("http "+r.status);
+        return r.arrayBuffer();
+      })
       .then(function(ab){
         return new Promise(function(ok, no){ actx.decodeAudioData(ab, ok, no); });
       })
-      .then(function(buf){ bellBuf = buf; })
-      .catch(function(){})
+      .then(function(buf){ bellBuf = buf; log("bell sound loaded ("+buf.duration.toFixed(1)+"s)"); })
+      .catch(function(e){ log("bell sound FAILED to load: "+(e && e.message || e)); })
       .then(function(){ bellLoading = false; });
+    return bellPromise;
   }
   function ringBell(n){
     try{
-      if(!actx) return;                     // no gesture yet this load: audio is locked
+      if(!actx){ log("bell x"+n+" NOT played: audio locked (no touch since app opened)"); return; }
       audioCtx();
-      if(!bellBuf) return;
+      if(!bellBuf){ log("bell x"+n+" NOT played: sound not loaded"); return; }
+      log("bell x"+n+" played (audio "+actx.state+")");
       var t0 = actx.currentTime + 0.05;
       for(var i=0;i<n;i++){
         var src = actx.createBufferSource(), g = actx.createGain();
@@ -604,7 +633,9 @@
     if(state.bellLine == null){ state.bellLine = line; saveState(); }   // start of sit: no bell
     if(line > state.bellLine){
       var crossedAgo = (tot - line)*HOUR;        // time sat since the line was crossed
+      log("crossed "+line+"h line ("+hm(crossedAgo)+" ago, screen "+(document.hidden?"hidden":"visible")+")");
       if(crossedAgo < LATE) ringBell(line);
+      else log("bell x"+line+" skipped: noticed too late");
       state.bellLine = line; saveState();
     }else if(line < state.bellLine){
       state.bellLine = line; saveState();        // only if the device clock is set back: while
@@ -624,12 +655,13 @@
   var veil = document.getElementById("veil");
   var wakeLock = null, veilTimer = null, DIM_AFTER = 8000, REDIM_AFTER = 15000;
   function holdAwake(){
-    if(!running() || wakeLock || !("wakeLock" in navigator) || document.hidden) return;
+    if(!running() || wakeLock || document.hidden) return;
+    if(!("wakeLock" in navigator)){ log("screen wake not supported"); return; }
     navigator.wakeLock.request("screen").then(function(l){
-      wakeLock = l;
-      l.addEventListener("release", function(){ wakeLock = null; });
+      wakeLock = l; log("screen kept awake");
+      l.addEventListener("release", function(){ wakeLock = null; log("screen wake released"); });
       if(!running()){ l.release().catch(function(){}); }
-    }).catch(function(){});
+    }).catch(function(e){ log("screen wake FAILED: "+(e && e.message || e)); });
   }
   function letSleep(){
     if(wakeLock){ wakeLock.release().catch(function(){}); wakeLock = null; }
@@ -702,6 +734,7 @@
     state.savedAvg5d = computeWindows(now)[NWIN-1];
     state.active = now;
     state.bellLine = Math.floor(total24(now) + 1e-9);   // lines already passed don't ring
+    log("Begin  (24h total "+hm(total24(now)*HOUR)+"; next bell at "+(state.bellLine+1)+"h line, audio "+(actx?actx.state:"none")+")");
     saveState();                 // persist start immediately: survives eviction mid-sit
     reflectState(); render(true); pace(); sitEffects();
   }
@@ -709,6 +742,7 @@
     if(state.active == null){ reflectState(); render(true); pace(); return; }
     var now = Date.now(), startMs = state.active;
     var elapsedH = (now - startMs)/HOUR;
+    log("Finish (sat "+hm(now-startMs)+"; 24h total "+hm(total24(now)*HOUR)+")");
     var baseline = (typeof state.savedAvg5d === "number") ? state.savedAvg5d : cleanFiveDay(now);
 
     // A likely forgotten Finish: longer than an hour AND more than twice the usual.
@@ -813,9 +847,31 @@
     timer = setInterval(function(){ render(true); if(running()) checkBell(); }, running() ? 5000 : 30000);
   }
 
+  // ---------- hidden tools: tap "Last 5 days" = one test strike; "Hours a day" = log ----------
+  document.getElementById("testBell").addEventListener("click", function(){
+    touched = true;
+    try{ audioCtx(); }catch(_){ log("test: audio unavailable"); return; }
+    log("test bell tapped (audio "+actx.state+")");
+    Promise.resolve(bellBuf || loadBell()).then(function(){ ringBell(1); });
+  });
+  var diag = document.getElementById("diag"), diagText = document.getElementById("diagText");
+  document.getElementById("logOpen").addEventListener("click", function(){
+    var lines = logBuf.slice().reverse().map(function(r){
+      var d = new Date(r[0]);
+      return (d.getMonth()+1)+"/"+d.getDate()+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+":"+("0"+d.getSeconds()).slice(-2)+"  "+r[1];
+    });
+    var now = Date.now();
+    diagText.textContent = "Now: 24h total "+hm(total24(now)*HOUR)+(running() ? ", sitting; next bell at "+((state.bellLine||0)+1)+"h line" : ", not sitting")+"\n"
+      +"Audio: "+(actx ? actx.state : "not started")+", bell "+(bellBuf ? "loaded" : "not loaded")+", "+APP_V+"\n\n"
+      +(lines.join("\n") || "(empty)");
+    diag.hidden = false;
+  });
+  diag.addEventListener("click", function(){ diag.hidden = true; });
+
   // ---------- boot ----------
   (async function(){
     await loadState();
+    log("app opened "+APP_V+(state.active ? " (mid-sit)" : ""));
     pruneOld(Date.now());   // drop anything older than the five-day window
     ready = true;
     reflectState();
@@ -843,6 +899,7 @@
     }
   }
   document.addEventListener("visibilitychange", function(){
+    if(running()) log(document.hidden ? "app hidden (screen off or switched away)" : "app visible again");
     if(!document.hidden) resume();
   });
   window.addEventListener("pageshow", resume);   // incl. back-forward cache restores

@@ -91,6 +91,12 @@ One IIFE holds the app; a tiny second `<script>` registers the service worker.
   `ringBell()` never creates the `AudioContext` itself. `bell.mp3` is synthesized by `make_bell.py`
   (bronze-bowl partials with beating doublets, mallet noise, small room); replace the file to use a recording.
 
+- **Hidden diagnostics** — tapping the "Last 5 days" header plays one test strike; tapping "Hours a day"
+  opens `#diag`, a log (newest first) kept in `localStorage["mt_log"]` (last 150 entries) via `log()`:
+  app opened (with `APP_V`, keep in step with the `sw.js` CACHE number), Begin/Finish with the 24h total,
+  wake-lock acquired/released/failed, bell sound loaded/failed, app hidden/visible mid-sit, each line
+  crossed and whether the bell played or why not.
+
 - **Keep awake, go dark** — a sit holds a screen Wake Lock (so timers and the bell stay on time) and,
   `DIM_AFTER` (8 s) after Begin, fades in a full black `#veil` (OLED ≈ screen off). A tap on the veil
   only lifts it (never presses Finish) and it re-darkens after `REDIM_AFTER` (15 s). The wake lock is
